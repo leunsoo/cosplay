@@ -8,6 +8,7 @@ import kr.llowa.server.user.UserDtos.RegisterRequest;
 import kr.llowa.server.user.UserDtos.UpdateProfileRequest;
 import kr.llowa.server.user.UserDtos.UserProfile;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,6 +19,7 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     @Transactional(readOnly = true)
     public User getActive(String uuid) {
@@ -61,6 +63,7 @@ public class UserService {
         requireSelf(requesterUuid, targetUuid);
         User user = getActive(requesterUuid);
         user.withdraw(LocalDateTime.now(clock));
+        events.publishEvent(new UserWithdrawnEvent(user));
         return user;
     }
 

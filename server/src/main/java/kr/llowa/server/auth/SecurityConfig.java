@@ -53,7 +53,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/events/**", "/api/v1/banners/**",
                                 "/api/v1/notices/**", "/api/v1/files/**", "/api/v1/products/**",
-                                "/api/v1/sellers/**", "/api/v1/meetups/**").permitAll()
+                                "/api/v1/sellers/**", "/api/v1/meetups/**", "/api/v1/qna-posts/**").permitAll()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/files/**").permitAll()
                         .requestMatchers("/api/v1/auth/reissue", "/api/v1/auth/logout", "/api/v1/auth/dev-login")
                         .permitAll()

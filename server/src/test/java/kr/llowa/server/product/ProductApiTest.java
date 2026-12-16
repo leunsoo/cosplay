@@ -43,6 +43,8 @@ class ProductApiTest {
     void setUp() {
         // 목록·검색 테스트가 다른 테스트의 상품에 영향받지 않도록 비운다
         jdbc.update("delete from chat_rooms");
+        jdbc.update("delete from favorite_products");
+        jdbc.update("delete from recently_viewed_products");
         jdbc.update("delete from products");
         client = new AuthTestClient(mockMvc);
     }
