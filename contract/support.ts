@@ -54,3 +54,32 @@ export class CookieClient {
     return this.cookies.get(name);
   }
 }
+
+const AccessToken = z.object({ accessToken: z.string().min(1) });
+
+/** 개발용 로그인 → 회원가입까지 마친 브라우저 세션을 만든다. */
+export async function loginAsMember(nicknamePrefix = '계약') {
+  const browser = new CookieClient();
+  const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const login = await browser.request('POST', '/api/v1/auth/dev-login', {
+    providerId: `contract-${id}`,
+  });
+  browser.accessToken = envelope(AccessToken).parse(
+    login.body
+  ).data.accessToken;
+  const registered = await browser.request('POST', '/api/v1/auth/register', {
+    nickname: `${nicknamePrefix}${id}`.slice(0, 20),
+    name: '계약테스트',
+    gender: 'MAN',
+    phone: '010-0000-0000',
+    birthDate: '2000-01-01',
+    email: 'contract@example.com',
+  });
+  browser.accessToken = envelope(AccessToken).parse(
+    registered.body
+  ).data.accessToken;
+  const payload = JSON.parse(
+    Buffer.from(browser.accessToken.split('.')[1], 'base64url').toString()
+  );
+  return { browser, uuid: payload.uuid as string };
+}
