@@ -15,7 +15,7 @@ docker compose up -d                       # MySQL (또는 로컬 MySQL + DB_URL
 ## 테스트와 검증
 | 명령 | 확인하는 것 |
 |---|---|
-| `./gradlew test` | 단위·통합 테스트 (MockMvc + H2 MySQL 모드). 상태 계산 경계값, 정렬·필터, 에러 코드, 조회수 증가, 인증 흐름(가입·재발급 회전·로그아웃·탈퇴·권한), OAuth 성공 처리, 업로드 URL 서명·만료 |
+| `./gradlew test` | 단위·통합 테스트 (MockMvc + H2 MySQL 모드). 상태 계산 경계값, 정렬·필터, 에러 코드, 조회수 증가, 인증 흐름(가입·재발급 회전·로그아웃·탈퇴·권한), OAuth 성공 처리, 업로드 URL 서명·만료, 실제 포트로 띄운 STOMP 채팅 흐름·구독 권한 |
 | `./scripts/verify.sh` | 위 테스트 → **실제 MySQL**에 Flyway 마이그레이션을 적용해 서버 기동 → 루트의 `npm run test:contract`로 실제 HTTP 응답을 **프론트의 Zod 스키마**(`src/shared/api/endpoints/**`)로 검증 |
 
 계약 테스트(`contract/*.contract.test.ts`)는 브라우저처럼 쿠키를 주고받으며 "소셜 로그인 → temp 토큰 → 프로필 이미지 업로드 → 회원가입 → member 토큰 → 프로필 조회·수정 → 재발급 → 로그아웃" 전체 흐름을 실제 서버로 돌립니다. 실제 구글·카카오 왕복 대신 `local` 프로필에서만 열리는 `POST /api/v1/auth/dev-login`으로 "소셜 로그인 직후" 상태를 만듭니다.
@@ -41,6 +41,11 @@ docker compose up -d                       # MySQL (또는 로컬 MySQL + DB_URL
 | 상품 삭제는 `status = DELETED` | 이후 거래 채팅·찜이 상품을 참조하므로 행은 유지 |
 | 모임 참가는 모임 행을 `SELECT ... FOR UPDATE`로 잠그고 인원 확인·증가 | "정원 확인 후 추가"를 동시에 하면 정원을 넘는다. 8명이 동시에 남은 2자리에 참가하는 테스트로 정확히 2명만 성공함을 검증 |
 | 모임 일시는 UTC(`toISOString()`)로 받아 서울 시각으로 저장 | 프론트 등록 폼이 UTC로 보내고 응답은 시간대 없는 문자열로 읽으므로, 계약 테스트에서 실제 폼 매퍼로 "14:00 입력 → 14:00 표시" 왕복을 확인 |
+| 채팅은 STOMP(SockJS) + 서버 메모리 SimpleBroker | 프론트가 이미 `@stomp/stompjs` + SockJS로 구현돼 있음. 서버 한 대 기준이며, 여러 대로 늘리면 외부 브로커(RabbitMQ 등) 릴레이로 교체 |
+| STOMP 인증은 CONNECT 헤더의 JWT, 구독은 경로별 인가 | 1:1 방은 참여자만, 내 목록 토픽은 본인만, 그룹 채팅은 누구나 읽기. 토큰이 무효면 ERROR 프레임으로 즉시 거절 |
+| 클라이언트 SEND는 `/app/**`만 허용 | SimpleBroker는 `/topic/**`로 온 SEND를 그대로 전파하므로, 막지 않으면 남의 이름으로 메시지를 위조할 수 있음 |
+| `setPreserveReceiveOrder`/`setPreservePublishOrder` | 기본 스레드 풀은 "구독 → 전송" 순서나 메시지 순서가 섞일 수 있음. 이 설정에서는 인터셉터 예외가 클라이언트로 전달되지 않아 CONNECT 거절은 ERROR 프레임을 직접 보냄(계약 테스트가 발견) |
+| 그룹 채팅 접속자 수는 서버 메모리에서 세션 단위로 집계 | 구독·해제·연결 종료 이벤트로 증감. 서버 한 대 기준 |
 | `open-in-view: false` | 트랜잭션 밖 지연 로딩을 막아 쿼리가 서비스 계층에서만 일어나게 함 |
 
 ## 진행 상황
@@ -48,7 +53,7 @@ docker compose up -d                       # MySQL (또는 로컬 MySQL + DB_URL
 - [x] 2단계: 회원·인증 — 구글·카카오 OAuth, JWT + 리프레시 쿠키 재발급, 회원가입·로그아웃·탈퇴, 프로필 조회·수정, 프로필 이미지 업로드 URL (`/api/v1/auth/**`, `/api/v1/user/**`, `/api/v1/files/**`)
 - [x] 3단계: 마켓 — 상품 등록·수정·상태 변경·삭제, 목록·검색, 상세(조회수), 판매자 상점, 이미지 업로드 URL (`/api/v1/products/**`, `/api/v1/sellers/**`)
 - [x] 4단계: 모임 — 등록·수정·삭제, 목록(진행/종료)·상세·멤버, 참가·탈퇴(정원·종료·중복 검사), 썸네일 업로드 URL (`/api/v1/meetups/**`)
-- [ ] 5단계: 채팅 — STOMP 1:1 거래 채팅·그룹 채팅, 읽음 처리
+- [x] 5단계: 채팅 — STOMP 1:1 거래 채팅(방 생성·목록·내역·읽음·나가기, 이미지 업로드 URL)·행사/모임 그룹 채팅(접속자 수) (`/api/v1/chat/**`, `/ws/chat`)
 - [ ] 6단계: 즐겨찾기·최근 본 상품·검색어, Q&A
 - [ ] 배포 (Docker 이미지 + 클라우드)
 
