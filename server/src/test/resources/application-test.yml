@@ -1,15 +1,4 @@
-spring:
-  datasource:
-    url: jdbc:h2:mem:llowa;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
-    username: sa
-    password:
-  jpa:
-    hibernate:
-      ddl-auto: validate
-    open-in-view: false
-  flyway:
-    enabled: true
-
+# main application.yml 위에 얹는 테스트 전용 차이만 둔다. DB 접속은 Testcontainers(@ServiceConnection)가 채운다.
 llowa:
   cors:
     allowed-origins: http://localhost:3000

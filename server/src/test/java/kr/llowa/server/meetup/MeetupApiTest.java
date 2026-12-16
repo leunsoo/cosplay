@@ -1,5 +1,6 @@
 package kr.llowa.server.meetup;
 
+import kr.llowa.server.support.MySqlTest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
@@ -32,6 +33,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** 오늘 = 2026-12-16(서울) 고정. */
+@MySqlTest
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(FixedClockConfig.class)

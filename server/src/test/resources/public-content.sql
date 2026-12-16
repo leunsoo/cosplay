@@ -1,6 +1,6 @@
 DELETE FROM event_schedules; DELETE FROM events; DELETE FROM banners; DELETE FROM notices;
-ALTER TABLE events ALTER COLUMN id RESTART WITH 1;
-ALTER TABLE notices ALTER COLUMN id RESTART WITH 1;
+ALTER TABLE events AUTO_INCREMENT = 1;
+ALTER TABLE notices AUTO_INCREMENT = 1;
 INSERT INTO events (title, description, thumbnail_url, start_date, end_date, location, location_detail, price, category, recommended, created_at, updated_at) VALUES
 ('예정 행사', NULL, 'https://img/1', '2026-12-26', '2026-12-27', 'COEX', NULL, 5000, '코믹', TRUE, NOW(), NOW()),
 ('진행 행사', '설명', 'https://img/2', '2026-12-12', '2026-12-20', 'DDP', '아트홀', 8000, '애니메이션', FALSE, NOW(), NOW()),

@@ -1,5 +1,6 @@
 package kr.llowa.server.user;
 
+import kr.llowa.server.support.MySqlTest;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -15,6 +16,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
+@MySqlTest
 @SpringBootTest
 @AutoConfigureMockMvc
 class UserApiTest {

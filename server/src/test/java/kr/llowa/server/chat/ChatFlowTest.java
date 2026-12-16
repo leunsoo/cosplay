@@ -1,5 +1,6 @@
 package kr.llowa.server.chat;
 
+import kr.llowa.server.support.MySqlTest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -35,6 +36,7 @@ import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** 실제 포트로 서버를 띄우고 SockJS + STOMP로 접속해 채팅을 주고받는다. REST는 MockMvc. */
+@MySqlTest
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
 @Sql("/public-content.sql")

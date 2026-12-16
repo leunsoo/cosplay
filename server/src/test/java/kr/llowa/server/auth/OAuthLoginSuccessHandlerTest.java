@@ -1,5 +1,6 @@
 package kr.llowa.server.auth;
 
+import kr.llowa.server.support.MySqlTest;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
@@ -17,6 +18,7 @@ import org.springframework.security.oauth2.client.authentication.OAuth2Authentic
 import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
 
 /** 실제 구글/카카오 왕복 없이, 제공자가 돌려준 사용자 정보로 성공 처리 이후 동작을 검증한다. */
+@MySqlTest
 @SpringBootTest
 class OAuthLoginSuccessHandlerTest {
 

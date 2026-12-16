@@ -34,6 +34,7 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --no-audit --no-fund
+      # 통합 테스트는 Testcontainers(MySQL 8.4)가 러너의 Docker로 컨테이너를 띄운다. 아래 mysql 서비스는 서버 기동·계약 테스트용.
       # 단위·통합 테스트 → MySQL로 서버 기동 → 프론트 Zod 스키마 계약 테스트
       - run: ./server/scripts/verify.sh
         env:

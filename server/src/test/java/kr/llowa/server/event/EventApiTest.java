@@ -1,5 +1,6 @@
 package kr.llowa.server.event;
 
+import kr.llowa.server.support.MySqlTest;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -15,6 +16,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
 
+@MySqlTest
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(FixedClockConfig.class)
