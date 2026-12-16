@@ -3,6 +3,7 @@ package kr.llowa.server.qna;
 import java.util.List;
 import kr.llowa.server.common.BusinessException;
 import kr.llowa.server.common.ErrorCode;
+import kr.llowa.server.common.ListLimits;
 import kr.llowa.server.qna.QnaDtos.CreateRequest;
 import kr.llowa.server.qna.QnaDtos.Detail;
 import kr.llowa.server.qna.QnaDtos.Summary;
@@ -22,7 +23,7 @@ public class QnaService {
 
     @Transactional(readOnly = true)
     public List<Summary> list() {
-        return qnaRepository.findAllByOrderByIdDesc().stream().map(Summary::of).toList();
+        return qnaRepository.findAllByOrderByIdDesc(ListLimits.first()).stream().map(Summary::of).toList();
     }
 
     @Transactional(readOnly = true)

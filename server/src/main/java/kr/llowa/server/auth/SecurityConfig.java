@@ -55,6 +55,7 @@ public class SecurityConfig {
                                 "/api/v1/notices/**", "/api/v1/files/**", "/api/v1/products/**",
                                 "/api/v1/sellers/**", "/api/v1/meetups/**", "/api/v1/qna-posts/**").permitAll()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/files/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers("/api/v1/auth/reissue", "/api/v1/auth/logout", "/api/v1/auth/dev-login")
                         .permitAll()
                         .requestMatchers("/oauth2/**", "/login/oauth2/**", "/error").permitAll()

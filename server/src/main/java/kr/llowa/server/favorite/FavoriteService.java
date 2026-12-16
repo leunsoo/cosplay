@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import kr.llowa.server.common.BusinessException;
 import kr.llowa.server.common.ErrorCode;
+import kr.llowa.server.common.ListLimits;
 import kr.llowa.server.event.EventRepository;
 import kr.llowa.server.favorite.FavoriteDtos.Action;
 import kr.llowa.server.favorite.FavoriteDtos.EventItem;
@@ -75,7 +76,7 @@ public class FavoriteService {
 
     @Transactional(readOnly = true)
     public ProductList products(String me, String uuid) {
-        var items = productFavorites.findAllWithTarget(self(me, uuid)).stream().map(ProductItem::of).toList();
+        var items = productFavorites.findAllWithTarget(self(me, uuid), ListLimits.first()).stream().map(ProductItem::of).toList();
         return new ProductList(items.size(), items);
     }
 
@@ -106,7 +107,7 @@ public class FavoriteService {
     @Transactional(readOnly = true)
     public EventList events(String me, String uuid) {
         LocalDate today = LocalDate.now(clock);
-        var items = eventFavorites.findAllWithTarget(self(me, uuid)).stream()
+        var items = eventFavorites.findAllWithTarget(self(me, uuid), ListLimits.first()).stream()
                 .map(f -> EventItem.of(f, today)).toList();
         return new EventList(items.size(), items);
     }
@@ -138,7 +139,7 @@ public class FavoriteService {
     @Transactional(readOnly = true)
     public MeetupList meetups(String me, String uuid) {
         LocalDate today = LocalDate.now(clock);
-        var items = meetupFavorites.findAllWithTarget(self(me, uuid)).stream()
+        var items = meetupFavorites.findAllWithTarget(self(me, uuid), ListLimits.first()).stream()
                 .map(f -> MeetupItem.of(f, today)).toList();
         return new MeetupList(items.size(), items);
     }

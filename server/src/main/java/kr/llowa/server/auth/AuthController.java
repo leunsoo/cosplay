@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.util.Arrays;
 import kr.llowa.server.common.ApiResponse;
+import kr.llowa.server.common.BusinessException;
 import kr.llowa.server.user.UserDtos.RegisterRequest;
 import kr.llowa.server.user.UserDtos.UnregisterRequest;
 import lombok.RequiredArgsConstructor;
@@ -30,7 +31,8 @@ public class AuthController {
             AuthService.Tokens tokens = authService.reissue(readCookie(request));
             cookies.write(response, tokens.refreshToken());
             return ApiResponse.success(new AccessTokenResponse(tokens.accessToken()));
-        } catch (RuntimeException e) {
+        } catch (BusinessException e) {
+            // 리프레시 토큰이 무효인 경우에만 쿠키를 지운다. 그 밖의 예외(DB 장애 등)는 쿠키를 건드리지 않고 전파한다.
             cookies.clear(response);
             throw e;
         }

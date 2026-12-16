@@ -4,7 +4,7 @@ LLOWA 프론트엔드(Next.js)를 실제 데이터로 동작시키는 Spring Boo
 프론트가 이미 호출하는 `/api/v1/**` 엔드포인트와 Zod 스키마를 **API 계약서**로 삼아, 응답 모양을 그대로 맞추는 방식으로 개발합니다.
 
 ## 기술 스택
-Java 21 · Spring Boot 3.5 · Spring Security · OAuth2 Client · JWT(jjwt) · Spring Data JPA · MySQL 8.4 · Flyway · JUnit 5 / MockMvc (H2 MySQL 모드) · GitHub Actions
+Java 21 · Spring Boot 3.5 · Spring Security · OAuth2 Client · JWT(jjwt) · Spring Data JPA · MySQL 8.4 · Flyway · JUnit 5 / MockMvc / Testcontainers(MySQL 8.4) · GitHub Actions
 
 ## 실행
 ```bash
@@ -15,7 +15,7 @@ docker compose up -d                       # MySQL (또는 로컬 MySQL + DB_URL
 ## 테스트와 검증
 | 명령 | 확인하는 것 |
 |---|---|
-| `./gradlew test` | 단위·통합 테스트 (MockMvc + H2 MySQL 모드). 상태 계산 경계값, 정렬·필터, 에러 코드, 조회수 증가, 인증 흐름(가입·재발급 회전·로그아웃·탈퇴·권한), OAuth 성공 처리, 업로드 URL 서명·만료, 실제 포트로 띄운 STOMP 채팅 흐름·구독 권한 |
+| `./gradlew test` | 단위·통합 테스트 (MockMvc + Testcontainers MySQL 8.4, Docker 필요. `INSERT IGNORE`·`FOR UPDATE` 같은 MySQL 전용 동작과 동시성 테스트를 실제 MySQL로 검증). 상태 계산 경계값, 정렬·필터, 에러 코드, 조회수 증가, 인증 흐름(가입·재발급 회전·로그아웃·탈퇴·권한), OAuth 성공 처리, 업로드 URL 서명·만료, 실제 포트로 띄운 STOMP 채팅 흐름·구독 권한 |
 | `./scripts/verify.sh` | 위 테스트 → **실제 MySQL**에 Flyway 마이그레이션을 적용해 서버 기동 → 루트의 `npm run test:contract`로 실제 HTTP 응답을 **프론트의 Zod 스키마**(`src/shared/api/endpoints/**`)로 검증 |
 
 계약 테스트(`contract/*.contract.test.ts`)는 브라우저처럼 쿠키를 주고받으며 "소셜 로그인 → temp 토큰 → 프로필 이미지 업로드 → 회원가입 → member 토큰 → 프로필 조회·수정 → 재발급 → 로그아웃" 전체 흐름을 실제 서버로 돌립니다. 실제 구글·카카오 왕복 대신 `local` 프로필에서만 열리는 `POST /api/v1/auth/dev-login`으로 "소셜 로그인 직후" 상태를 만듭니다.
@@ -90,3 +90,6 @@ docker compose -f docker-compose.prod.yml up -d --build
 - X(트위터) 로그인: 프론트 버튼은 있으나 X 개발자 앱 승인이 필요해 아직 등록하지 않음
 - 상품 검색: 데이터가 많아지면 MySQL FULLTEXT(ngram) 인덱스로 전환
 - 이미 회전된 리프레시 토큰이 다시 들어오면 해당 회원의 모든 세션을 끊는 재사용 탐지(토큰 패밀리 추적)
+- 목록 상한: 페이징이 없는 목록(모임, Q&A, 찜 목록)은 서버가 최신순 최대 100건(`ListLimits.MAX_LIST_SIZE`)만 돌려줍니다. 페이징은 프론트 계약 변경 시 도입
+- STOMP 세션은 CONNECT 시점 토큰 기준이며 장기 연결 재검증 없음(SEND는 매번 참여 여부 확인)
+- 1:1 문의는 프론트 명세상 공개 목록이며, 비공개 전환은 남은 과제

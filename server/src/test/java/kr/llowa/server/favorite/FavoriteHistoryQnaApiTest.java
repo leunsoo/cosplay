@@ -1,5 +1,6 @@
 package kr.llowa.server.favorite;
 
+import kr.llowa.server.support.MySqlTest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
@@ -34,6 +35,7 @@ import org.springframework.test.web.servlet.RequestBuilder;
 import org.springframework.test.web.servlet.ResultActions;
 
 /** 6단계: 찜(상품·행사·모임), 최근 본 상품, 최근 검색어, Q&A, 탈퇴 시 정리. */
+@MySqlTest
 @SpringBootTest
 @AutoConfigureMockMvc
 @Sql("/public-content.sql")

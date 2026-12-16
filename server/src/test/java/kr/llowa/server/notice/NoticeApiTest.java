@@ -1,5 +1,6 @@
 package kr.llowa.server.notice;
 
+import kr.llowa.server.support.MySqlTest;
 import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -12,6 +13,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
 
+@MySqlTest
 @SpringBootTest
 @AutoConfigureMockMvc
 @Sql("/public-content.sql")

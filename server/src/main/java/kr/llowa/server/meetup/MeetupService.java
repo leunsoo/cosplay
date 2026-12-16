@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import kr.llowa.server.common.BusinessException;
 import kr.llowa.server.common.ErrorCode;
+import kr.llowa.server.common.ListLimits;
 import kr.llowa.server.groupchat.GroupChatRoomRepository;
 import kr.llowa.server.groupchat.GroupTargetType;
 import kr.llowa.server.meetup.MeetupDtos.Member;
@@ -36,12 +37,14 @@ public class MeetupService {
         LocalDateTime startOfToday = today.atStartOfDay();
         List<Meetup> result = new ArrayList<>();
         if (filter != MeetupStatusFilter.CLOSED) {
-            result.addAll(meetupRepository.findByScheduledAtGreaterThanEqualOrderByScheduledAtAscIdAsc(startOfToday));
+            result.addAll(meetupRepository.findByScheduledAtGreaterThanEqualOrderByScheduledAtAscIdAsc(startOfToday,
+                    ListLimits.first()));
         }
         if (filter != MeetupStatusFilter.ONGOING) {
-            result.addAll(meetupRepository.findByScheduledAtLessThanOrderByScheduledAtDescIdDesc(startOfToday));
+            result.addAll(meetupRepository.findByScheduledAtLessThanOrderByScheduledAtDescIdDesc(startOfToday,
+                    ListLimits.first()));
         }
-        return result.stream().map(m -> MeetupItem.of(m, today)).toList();
+        return result.stream().limit(ListLimits.MAX_LIST_SIZE).map(m -> MeetupItem.of(m, today)).toList();
     }
 
     @Transactional(readOnly = true)

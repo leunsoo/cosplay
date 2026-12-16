@@ -1,5 +1,6 @@
 package kr.llowa.server.auth;
 
+import kr.llowa.server.support.MySqlTest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -20,6 +21,7 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 
+@MySqlTest
 @SpringBootTest
 @AutoConfigureMockMvc
 class AuthApiTest {
