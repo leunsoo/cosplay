@@ -2,17 +2,26 @@ name: server-ci
 
 on:
   pull_request:
-    paths: ['server/**', '.github/workflows/server-ci.yml']
+    paths: ['server/**', 'contract/**', 'src/shared/api/**', 'vitest.contract.config.ts', '.github/workflows/server-ci.yml']
   push:
     branches: [main, dev]
-    paths: ['server/**']
+    paths: ['server/**', 'contract/**', 'src/shared/api/**']
 
 jobs:
-  test:
+  verify:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: server
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: llowa
+          MYSQL_USER: llowa
+          MYSQL_PASSWORD: llowa
+          MYSQL_ROOT_PASSWORD: root
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost -proot"
+          --health-interval=5s --health-timeout=5s --health-retries=20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -20,4 +29,14 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew test --no-daemon
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      # 단위·통합 테스트 → MySQL로 서버 기동 → 프론트 Zod 스키마 계약 테스트
+      - run: ./server/scripts/verify.sh
+        env:
+          DB_URL: jdbc:mysql://127.0.0.1:3306/llowa?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+      - if: failure()
+        run: tail -100 server/build/verify-server.log || true

@@ -8,10 +8,17 @@ Java 21 · Spring Boot 3.5 · Spring Data JPA · MySQL 8.4 · Flyway · JUnit 5 
 
 ## 실행
 ```bash
-docker compose up -d                       # MySQL
+docker compose up -d                       # MySQL (또는 로컬 MySQL + DB_URL/DB_USERNAME/DB_PASSWORD)
 ./gradlew bootRun --args='--spring.profiles.active=local'   # 데모 시드 데이터 포함
-./gradlew test
 ```
+
+## 테스트와 검증
+| 명령 | 확인하는 것 |
+|---|---|
+| `./gradlew test` | 단위·통합 테스트 (MockMvc + H2 MySQL 모드). 상태 계산 경계값, 정렬·필터, 에러 코드, 조회수 증가 |
+| `./scripts/verify.sh` | 위 테스트 → **실제 MySQL**에 Flyway 마이그레이션을 적용해 서버 기동 → 루트의 `npm run test:contract`로 실제 HTTP 응답을 **프론트의 Zod 스키마**(`src/shared/api/endpoints/**`)로 검증 |
+
+계약 테스트(`contract/*.contract.test.ts`)는 프론트가 실제로 쓰는 스키마를 그대로 import하므로, 서버 응답 필드가 하나라도 어긋나면 실패합니다. CI(`server-ci`)는 MySQL 서비스 컨테이너로 `verify.sh` 전체를 실행합니다.
 프론트는 `.env.local`에 `NEXT_PUBLIC_API_BASE_URL=http://localhost:8080`을 넣고 데모 모드를 끄면 이 서버를 사용합니다.
 
 ## 설계 메모

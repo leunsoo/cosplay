@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +15,8 @@ export default defineConfig({
     }
   },
   test: {
+    // contract/ 는 서버가 떠 있어야 하는 계약 테스트라 npm run test:contract 로만 실행한다
+    exclude: [...configDefaults.exclude, 'contract/**'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],

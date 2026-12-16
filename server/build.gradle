@@ -36,3 +36,8 @@ dependencies {
 tasks.named('test') {
     useJUnitPlatform()
 }
+
+// verify.sh가 실행 가능한 jar 하나만 찾도록 plain jar는 만들지 않는다
+tasks.named('jar') {
+    enabled = false
+}
