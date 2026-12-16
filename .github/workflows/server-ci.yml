@@ -40,3 +40,20 @@ jobs:
           DB_URL: jdbc:mysql://127.0.0.1:3306/llowa?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
       - if: failure()
         run: tail -100 server/build/verify-server.log || true
+
+  # 운영 이미지가 실제로 빌드되는지, 운영 compose 파일이 올바른지 확인(verify와 병렬)
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t llowa-server:ci server
+      - name: 운영 compose 설정 검사
+        working-directory: server
+        env:
+          DOMAIN: api.example.com
+          DB_PASSWORD: x
+          MYSQL_ROOT_PASSWORD: x
+          JWT_SECRET: ci-only-secret-0123456789abcdef0123456789
+          FRONTEND_BASE_URL: https://example.com
+          CORS_ALLOWED_ORIGINS: https://example.com
+        run: docker compose -f docker-compose.prod.yml config -q

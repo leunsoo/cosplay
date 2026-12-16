@@ -1,0 +1,80 @@
+# 운영용: VM 한 대에 MySQL + API 서버 + Caddy(HTTPS 자동 발급)를 띄운다.
+# 사용법: 같은 폴더에 .env(아래 변수) 작성 후 `docker compose -f docker-compose.prod.yml up -d --build`
+# 필수 .env: DOMAIN, DB_PASSWORD, MYSQL_ROOT_PASSWORD, JWT_SECRET, FRONTEND_BASE_URL, CORS_ALLOWED_ORIGINS
+# 선택 .env: GOOGLE_CLIENT_ID/SECRET, KAKAO_CLIENT_ID/SECRET (비우면 해당 로그인 꺼짐)
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: llowa
+      MYSQL_USER: llowa
+      MYSQL_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD 필요}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD 필요}
+      TZ: Asia/Seoul
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    mem_limit: ${MYSQL_MEM_LIMIT:-600m}
+    logging: *logging
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      # $$ : compose가 값을 미리 채우지 않고 컨테이너 안 환경변수로 읽게 함(inspect에 비밀번호가 남지 않음)
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      retries: 10
+    # 외부에 포트를 열지 않는다(서버 컨테이너만 접근)
+
+  server:
+    # 로컬·VM에서 직접 빌드하거나(build), CI가 레지스트리에 올린 이미지를 SERVER_IMAGE로 지정해 받는다(AWS 배포)
+    build: .
+    image: ${SERVER_IMAGE:-llowa-server:local}
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/llowa?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+      DB_USERNAME: llowa
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET 필요(32바이트 이상)}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:?FRONTEND_BASE_URL 필요}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?CORS_ALLOWED_ORIGINS 필요}
+      PUBLIC_BASE_URL: https://${DOMAIN}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      KAKAO_CLIENT_ID: ${KAKAO_CLIENT_ID:-}
+      KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:-}
+      # 힙은 컨테이너 메모리 한도(mem_limit)의 70%
+      JAVA_OPTS: -XX:MaxRAMPercentage=70
+    mem_limit: ${SERVER_MEM_LIMIT:-900m}
+    logging: *logging
+    volumes:
+      - uploads:/data/uploads
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [server]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: "${DOMAIN:?DOMAIN 필요. 예시 api.example.com 또는 1-2-3-4.sslip.io}"
+    command: ["caddy", "reverse-proxy", "--from", "${DOMAIN}", "--to", "server:8080"]
+    logging: *logging
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  mysql-data:
+  uploads:
+  caddy-data:
+  caddy-config:

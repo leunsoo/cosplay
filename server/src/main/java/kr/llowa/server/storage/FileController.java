@@ -58,6 +58,10 @@ public class FileController {
                     out.write(buf, 0, n);
                 }
             }
+            // form-urlencoded 등으로 보내면 서블릿이 본문을 먼저 소비해 0바이트가 된다. 빈 파일은 저장하지 않는다
+            if (copied == 0) {
+                throw new BusinessException(ErrorCode.INVALID_REQUEST);
+            }
             Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
         } finally {
             Files.deleteIfExists(tmp);
