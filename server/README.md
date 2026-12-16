@@ -59,7 +59,19 @@ docker compose up -d                       # MySQL (또는 로컬 MySQL + DB_URL
 - [x] 4단계: 모임 — 등록·수정·삭제, 목록(진행/종료)·상세·멤버, 참가·탈퇴(정원·종료·중복 검사), 썸네일 업로드 URL (`/api/v1/meetups/**`)
 - [x] 5단계: 채팅 — STOMP 1:1 거래 채팅(방 생성·목록·내역·읽음·나가기, 이미지 업로드 URL)·행사/모임 그룹 채팅(접속자 수) (`/api/v1/chat/**`, `/ws/chat`)
 - [x] 6단계: 찜(상품·행사·모임)·최근 본 상품·최근 검색어, 1:1 문의(Q&A) (`/api/v1/users/{uuid}/favorite*`, `/recently-viewed`, `/search-keywords`, `/qna-posts`)
-- [ ] 배포 (Docker 이미지 + 클라우드)
+- [x] 배포 준비: Docker 이미지(멀티 스테이지, 비root, amd64·arm64), 운영 compose(MySQL + 서버 + Caddy 자동 HTTPS), CI 이미지 빌드 검사
+- [ ] 클라우드 배포
+
+## 배포 (VM 한 대)
+```bash
+cd server
+cp prod.env.example .env   # 값 채우기 (아래 환경 변수 표 참고)
+docker compose -f docker-compose.prod.yml up -d --build
+```
+- MySQL 포트는 외부에 열지 않고, Caddy가 `DOMAIN`으로 HTTPS 인증서를 자동 발급해 `server:8080`으로 넘깁니다. 도메인이 없으면 `<공인IP를 -로 이은 값>.sslip.io`를 쓸 수 있습니다.
+- 업로드 파일과 DB는 도커 볼륨(`uploads`, `mysql-data`)에 남습니다.
+- 운영에서는 `dev-login`이 꺼져 있습니다(404). 프론트(Vercel)에는 `NEXT_PUBLIC_API_BASE_URL=https://{DOMAIN}`을 넣고 데모 모드를 끕니다.
+- 같은 구성을 로컬 Docker에서 띄워 MySQL 8.4 마이그레이션(V1~V6) → 서버 기동 → Caddy HTTPS 응답(200), SockJS 엔드포인트, dev-login 차단(404), 비root 실행을 확인했습니다.
 
 ## 환경 변수 (운영)
 | 이름 | 설명 |

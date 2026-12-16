@@ -58,6 +58,17 @@ class FileUploadTest {
     }
 
     @Test
+    void 빈_본문이나_폼_형식_업로드는_저장하지_않는다() throws Exception {
+        JsonNode urls = issue(new AuthTestClient(mockMvc).newTemp());
+        String upload = pathAndQuery(urls.get("uploadUrl").asText());
+        mockMvc.perform(put(upload).contentType("image/webp").content(new byte[0]))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(put(upload).contentType("application/x-www-form-urlencoded").content("a=1&b=2"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get(pathAndQuery(urls.get("imageUrl").asText()))).andExpect(status().isNotFound());
+    }
+
+    @Test
     void 서명이_틀리면_업로드를_거절한다() throws Exception {
         JsonNode urls = issue(new AuthTestClient(mockMvc).newTemp());
         String tampered = pathAndQuery(urls.get("uploadUrl").asText()).replaceAll("signature=[0-9a-f]{4}", "signature=0000");
