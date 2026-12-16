@@ -3,7 +3,10 @@ import { z } from 'zod';
 import { EventListDTOSchema } from '@/shared/api/endpoints/event/get-events-list';
 import { EventDetailDTOSchema } from '@/shared/api/endpoints/event/get-event-detail';
 import { BannersDTOSchema } from '@/shared/api/endpoints/banner/get-banner-list.type';
-import { NoticeDetailSchema, NoticeListSchema } from '@/shared/api/endpoints/notice/notice';
+import {
+  NoticeDetailSchema,
+  NoticeListSchema,
+} from '@/shared/api/endpoints/notice/notice';
 
 const BASE_URL = process.env.CONTRACT_API_BASE_URL ?? 'http://localhost:8080';
 
@@ -23,19 +26,28 @@ async function getJson(path: string) {
 }
 
 describe('공개 콘텐츠 API 계약 (프론트 Zod 스키마 기준)', () => {
-  it.each(['ALL', 'UPCOMING', 'ONGOING', 'CLOSED'])('GET /api/v1/events?status=%s', async (status) => {
-    const { status: http, body } = await getJson(`/api/v1/events?status=${status}`);
-    expect(http).toBe(200);
-    const parsed = envelope(EventListDTOSchema).parse(body);
-    if (status !== 'ALL') {
-      parsed.data.forEach((e) => expect(e.status).toBe(status));
+  it.each(['ALL', 'UPCOMING', 'ONGOING', 'CLOSED'])(
+    'GET /api/v1/events?status=%s',
+    async (status) => {
+      const { status: http, body } = await getJson(
+        `/api/v1/events?status=${status}`
+      );
+      expect(http).toBe(200);
+      const parsed = envelope(EventListDTOSchema).parse(body);
+      if (status !== 'ALL') {
+        parsed.data.forEach((e) => expect(e.status).toBe(status));
+      }
     }
-  });
+  );
 
   it('GET /api/v1/events/{id}', async () => {
-    const list = envelope(EventListDTOSchema).parse((await getJson('/api/v1/events')).body);
+    const list = envelope(EventListDTOSchema).parse(
+      (await getJson('/api/v1/events')).body
+    );
     expect(list.data.length).toBeGreaterThan(0);
-    const { status, body } = await getJson(`/api/v1/events/${list.data[0].eventId}`);
+    const { status, body } = await getJson(
+      `/api/v1/events/${list.data[0].eventId}`
+    );
     expect(status).toBe(200);
     envelope(EventDetailDTOSchema).parse(body);
   });
@@ -47,9 +59,13 @@ describe('공개 콘텐츠 API 계약 (프론트 Zod 스키마 기준)', () => {
   });
 
   it('GET /api/v1/notices 와 상세', async () => {
-    const list = envelope(NoticeListSchema).parse((await getJson('/api/v1/notices')).body);
+    const list = envelope(NoticeListSchema).parse(
+      (await getJson('/api/v1/notices')).body
+    );
     expect(list.data.length).toBeGreaterThan(0);
-    const { status, body } = await getJson(`/api/v1/notices/${list.data[0].id}`);
+    const { status, body } = await getJson(
+      `/api/v1/notices/${list.data[0].id}`
+    );
     expect(status).toBe(200);
     envelope(NoticeDetailSchema).parse(body);
   });

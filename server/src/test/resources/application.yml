@@ -13,3 +13,27 @@ spring:
 llowa:
   cors:
     allowed-origins: http://localhost:3000
+  auth:
+    jwt-secret: test-only-secret-0123456789abcdef0123456789abcdef
+    access-token-ttl: 30m
+    refresh-token-ttl: 14d
+    frontend-base-url: http://localhost:3000
+    dev-login-enabled: true
+    cookie:
+      name: refresh_token
+      path: /api/v1/auth
+      secure: false
+      same-site: Lax
+      domain:
+  oauth:
+    google:
+      client-id: test-google-client
+      client-secret: test-google-secret
+    kakao:
+      client-id:
+      client-secret:
+  storage:
+    public-base-url: http://localhost:8080
+    local-dir: ${java.io.tmpdir}/llowa-test-uploads
+    signing-secret: test-storage-secret
+    upload-url-ttl: 10m
