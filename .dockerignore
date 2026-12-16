@@ -16,3 +16,5 @@ HELP.md
 
 .env
 .env.*
+
+.crawl-output
