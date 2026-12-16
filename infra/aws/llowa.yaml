@@ -1,0 +1,615 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  LLOWA 운영 인프라 - EC2 한 대(Docker: MySQL + API + Caddy), ECR, GitHub OIDC 배포 역할,
+  백업(DLM 스냅샷 + S3 덤프), 알람(SNS), 예산(Budgets). 절차는 infra/aws/README.md 참고.
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: { default: 도메인과 알림 }
+        Parameters: [DomainName, ApiSubdomain, AlertEmail]
+      - Label: { default: GitHub 배포 }
+        Parameters: [GitHubRepo, CreateGitHubOidcProvider, ExistingOidcProviderArn]
+      - Label: { default: 서버 }
+        Parameters: [InstanceType]
+
+Parameters:
+  DomainName:
+    Type: String
+    Description: 구입한 도메인(예 example.com). 프론트는 이 도메인 루트, API는 아래 서브도메인을 씁니다.
+    AllowedPattern: '^([a-z0-9-]+\.)+[a-z]{2,}$'
+    ConstraintDescription: 소문자 도메인 이름만(예 example.com). https:// 와 www. 는 빼고 입력
+  ApiSubdomain:
+    Type: String
+    Default: api
+    Description: API 서브도메인. 기본 api 이면 api.<DomainName>
+    AllowedPattern: '^[a-z0-9-]+$'
+  AlertEmail:
+    Type: String
+    Description: 알람(SNS)과 예산(Budgets) 알림을 받을 이메일
+    AllowedPattern: '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+  GitHubRepo:
+    Type: String
+    Default: leunsoo/cosplay
+    Description: 배포를 허용할 GitHub 저장소(소유자/이름)
+    AllowedPattern: '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
+  CreateGitHubOidcProvider:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: 이 계정에 GitHub OIDC 공급자가 아직 없으면 true. 이미 있으면 false 로 하고 아래 ARN 입력
+  ExistingOidcProviderArn:
+    Type: String
+    Default: ""
+    Description: CreateGitHubOidcProvider 가 false 일 때만 입력(기존 token.actions.githubusercontent.com 공급자 ARN)
+    AllowedPattern: '^$|^arn:aws[a-z-]*:iam::[0-9]{12}:oidc-provider/.+$'
+  InstanceType:
+    Type: String
+    Default: t3.small
+    AllowedValues: [t3.micro, t3.small, c7i-flex.large, m7i-flex.large]
+    Description: AWS 무료 플랜 대상 x86 인스턴스만 허용. 메모리 2GB(t3.small) 이상 권장
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+    Description: Amazon Linux 2023 최신 AMI(기본값 그대로 두세요)
+
+Rules:
+  ExistingOidcArnRequired:
+    RuleCondition: !Equals [!Ref CreateGitHubOidcProvider, "false"]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref ExistingOidcProviderArn, ""]]
+        AssertDescription: CreateGitHubOidcProvider 가 false 이면 ExistingOidcProviderArn 을 입력해야 합니다
+
+Conditions:
+  CreateOidcProvider: !Equals [!Ref CreateGitHubOidcProvider, "true"]
+
+Resources:
+  # ---------------------------------------------------------------- 네트워크
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.20.0.0/24
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - { Key: Name, Value: llowa-prod }
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - { Key: Name, Value: llowa-prod }
+
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref InternetGateway
+
+  PublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.0.0/25
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      MapPublicIpOnLaunch: true
+      Tags:
+        - { Key: Name, Value: llowa-prod-public }
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags:
+        - { Key: Name, Value: llowa-prod-public }
+
+  PublicRoute:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PublicSubnetRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet
+      RouteTableId: !Ref PublicRouteTable
+
+  # SSH 포트는 열지 않는다. 접속은 SSM Session Manager.
+  InstanceSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: LLOWA API (HTTP/HTTPS only, no SSH)
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: HTTP (certificate issuance and redirect) }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: HTTPS }
+        - { IpProtocol: udp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: HTTP/3 }
+      Tags:
+        - { Key: Name, Value: llowa-prod }
+
+  # ---------------------------------------------------------------- 이미지 저장소
+  EcrRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      ImageTagMutability: IMMUTABLE
+      EmptyOnDelete: true
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {
+            "rules": [
+              {
+                "rulePriority": 1,
+                "description": "keep last 5 images",
+                "selection": { "tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": 5 },
+                "action": { "type": "expire" }
+              }
+            ]
+          }
+
+  # ---------------------------------------------------------------- 백업 버킷(스택을 지워도 남는다)
+  BackupBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-14-days
+            Status: Enabled
+            ExpirationInDays: 14
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+
+  BackupBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref BackupBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt BackupBucket.Arn
+              - !Sub "${BackupBucket.Arn}/*"
+            Condition:
+              Bool:
+                "aws:SecureTransport": "false"
+
+  # ---------------------------------------------------------------- 인스턴스 역할
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
+      Policies:
+        - PolicyName: llowa-instance
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: EcrLogin
+                Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Sid: EcrPull
+                Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:BatchGetImage
+                Resource: !GetAtt EcrRepository.Arn
+              - Sid: BackupUpload
+                Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub "${BackupBucket.Arn}/backups/*"
+              - Sid: ReadOAuthParameters
+                Effect: Allow
+                Action:
+                  - ssm:GetParametersByPath
+                  - ssm:GetParameters
+                  - ssm:GetParameter
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/llowa/prod"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/llowa/prod/*"
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref InstanceRole]
+
+  # 데이터 디스크: MySQL/업로드/Caddy 인증서/비밀값(/opt/llowa)이 여기에 산다.
+  # 루트 디스크는 인스턴스가 교체되면 사라지지만 이 디스크는 남고, 삭제돼도 스냅샷이 남는다.
+  DataVolume:
+    Type: AWS::EC2::Volume
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      AvailabilityZone: !GetAtt PublicSubnet.AvailabilityZone
+      Size: 20
+      VolumeType: gp3
+      Encrypted: true
+      Tags:
+        - { Key: Name, Value: llowa-prod-data }
+        - { Key: Backup, Value: llowa-daily }
+
+  DataVolumeAttachment:
+    Type: AWS::EC2::VolumeAttachment
+    Properties:
+      InstanceId: !Ref Instance
+      VolumeId: !Ref DataVolume
+      Device: /dev/sdf
+
+  # ---------------------------------------------------------------- 서버
+  Instance:
+    Type: AWS::EC2::Instance
+    DependsOn: PublicRoute
+    Properties:
+      ImageId: !Ref LatestAmiId
+      InstanceType: !Ref InstanceType
+      SubnetId: !Ref PublicSubnet
+      SecurityGroupIds: [!Ref InstanceSecurityGroup]
+      IamInstanceProfile: !Ref InstanceProfile
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeType: gp3
+            VolumeSize: 20
+            Encrypted: true
+            DeleteOnTermination: true
+      MetadataOptions:
+        HttpTokens: required
+        # 홉 1: 컨테이너 안에서는 인스턴스 역할 자격 증명에 접근하지 못한다
+        HttpPutResponseHopLimit: 1
+        HttpEndpoint: enabled
+      Tags:
+        - { Key: Name, Value: llowa-prod }
+        - { Key: Backup, Value: llowa-daily }
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          # 최초 부팅 때 한 번만 실행된다. 로그: /var/log/llowa-bootstrap.log
+          set -euo pipefail
+          exec > >(tee -a /var/log/llowa-bootstrap.log) 2>&1
+          echo "bootstrap start $(date -u +%FT%TZ)"
+
+          retry() { local n=0; until "$@"; do n=$((n + 1)); [ "$n" -ge 10 ] && return 1; sleep 10; done; }
+
+          # 1) swap 2GB
+          if [ ! -f /swapfile ]; then
+            fallocate -l 2G /swapfile
+            chmod 600 /swapfile
+            mkswap /swapfile
+            swapon /swapfile
+            echo '/swapfile none swap sw 0 0' >> /etc/fstab
+          fi
+
+          # 2) 데이터 디스크(별도 EBS): 연결을 기다렸다가, 파일시스템이 없을 때만 포맷하고 UUID로 마운트한다.
+          #    Docker 데이터(named volume: mysql/uploads/caddy)와 /opt/llowa 를 여기에 둔다.
+          VOL_SERIAL="$(echo ${DataVolume} | tr -d -)"
+          DATA_DEV="/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_$VOL_SERIAL"
+          #    인스턴스 교체 시에는 사용자가 기존 인스턴스에서 디스크를 떼어 낼 때까지 기다리므로 최대 60분 대기한다.
+          for _ in $(seq 1 720); do [ -e "$DATA_DEV" ] && break; sleep 5; done
+          [ -e "$DATA_DEV" ] || { echo "데이터 디스크를 찾지 못했습니다: $DATA_DEV"; exit 1; }
+          DATA_DEV="$(readlink -f "$DATA_DEV")"
+          if ! blkid "$DATA_DEV" > /dev/null 2>&1; then
+            mkfs -t xfs "$DATA_DEV"
+          fi
+          DATA_UUID="$(blkid -s UUID -o value "$DATA_DEV")"
+          mkdir -p /data
+          if ! grep -q "UUID=$DATA_UUID" /etc/fstab; then
+            echo "UUID=$DATA_UUID /data xfs defaults,nofail 0 2" >> /etc/fstab
+          fi
+          systemctl daemon-reload
+          mountpoint -q /data || mount /data
+          mountpoint -q /data || { echo "/data 마운트 실패"; exit 1; }
+          mkdir -p /data/docker /data/llowa
+          if [ ! -L /opt/llowa ]; then
+            mkdir -p /opt
+            if [ -d /opt/llowa ]; then rmdir /opt/llowa || { echo "/opt/llowa 가 비어 있지 않습니다"; exit 1; }; fi
+            ln -sfn /data/llowa /opt/llowa
+          fi
+          # Docker 는 /data 가 마운트된 뒤에만 시작한다(재부팅 때 빈 루트 디스크에 쓰는 것을 막는다)
+          mkdir -p /etc/docker /etc/systemd/system/docker.service.d
+          cat > /etc/docker/daemon.json <<DOCKEREOF
+          {
+            "data-root": "/data/docker"
+          }
+          DOCKEREOF
+          cat > /etc/systemd/system/docker.service.d/data-mount.conf <<DOCKEREOF
+          [Unit]
+          RequiresMountsFor=/data
+          DOCKEREOF
+          systemctl daemon-reload
+
+          # 3) Docker 설치(Amazon Linux 2023 저장소). daemon.json 을 먼저 만들었으므로 처음부터 /data/docker 를 쓴다.
+          retry dnf install -y docker
+          systemctl enable --now docker
+          [ "$(docker info --format '{{.DockerRootDir}}')" = "/data/docker" ] || { echo "Docker data-root 설정 실패"; exit 1; }
+
+          # 4) docker compose 플러그인(AL2023 저장소에 없음): 버전 고정 + SHA-256 검증
+          COMPOSE_VERSION=v5.7.1
+          COMPOSE_SHA256=af426722a8af5de812fcee30cc1c39f0639f5f723cbadefb25e5d4db054064cf
+          mkdir -p /usr/local/lib/docker/cli-plugins
+          retry curl -fsSL -o /tmp/docker-compose "https://github.com/docker/compose/releases/download/$COMPOSE_VERSION/docker-compose-linux-x86_64"
+          echo "$COMPOSE_SHA256  /tmp/docker-compose" | sha256sum -c -
+          install -m 755 /tmp/docker-compose /usr/local/lib/docker/cli-plugins/docker-compose
+          rm -f /tmp/docker-compose
+          docker compose version
+
+          # 5) 작업 폴더(/opt/llowa 는 /data/llowa 로의 링크). compose 파일과 deploy.sh/backup.sh 는 GitHub Actions 배포 때 이 폴더로 복사된다.
+          mkdir -p /opt/llowa/state
+          cat > /opt/llowa/config <<CONFIGEOF
+          ECR_REPO_URI=${EcrRepository.RepositoryUri}
+          AWS_REGION=${AWS::Region}
+          BACKUP_BUCKET=${BackupBucket}
+          SSM_PATH=/llowa/prod
+          CONFIGEOF
+
+          # 6) 비밀값은 최초 1회만 생성하고 이후 재생성하지 않는다(DB 비밀번호가 바뀌면 기존 DB에 접속 불가)
+          if [ ! -f /opt/llowa/.env ]; then
+            umask 077
+            DB_PASSWORD="$(openssl rand -hex 24)"
+            MYSQL_ROOT_PASSWORD="$(openssl rand -hex 24)"
+            JWT_SECRET="$(openssl rand -hex 32)"
+            STORAGE_SIGNING_SECRET="$(openssl rand -hex 32)"
+            cat > /opt/llowa/.env.tmp <<ENVEOF
+          DOMAIN=${ApiSubdomain}.${DomainName}
+          FRONTEND_BASE_URL=https://${DomainName}
+          CORS_ALLOWED_ORIGINS=https://${DomainName},https://www.${DomainName}
+          AUTH_COOKIE_SAME_SITE=Lax
+          DB_PASSWORD=$DB_PASSWORD
+          MYSQL_ROOT_PASSWORD=$MYSQL_ROOT_PASSWORD
+          JWT_SECRET=$JWT_SECRET
+          STORAGE_SIGNING_SECRET=$STORAGE_SIGNING_SECRET
+          ENVEOF
+            mv /opt/llowa/.env.tmp /opt/llowa/.env
+          fi
+          chmod 600 /opt/llowa/.env
+          touch /opt/llowa/oauth.env /opt/llowa/release.env
+          chmod 600 /opt/llowa/oauth.env /opt/llowa/release.env
+
+          # 7) 매일 03:30(KST) DB 백업 타이머. backup.sh 는 첫 배포 이후에 생긴다.
+          cat > /etc/systemd/system/llowa-backup.service <<UNITEOF
+          [Unit]
+          Description=LLOWA MySQL backup to S3
+          ConditionPathExists=/opt/llowa/backup.sh
+          ConditionPathExists=/opt/llowa/release.env
+          [Service]
+          Type=oneshot
+          ExecStart=/opt/llowa/backup.sh
+          UNITEOF
+          cat > /etc/systemd/system/llowa-backup.timer <<UNITEOF
+          [Unit]
+          Description=Daily LLOWA MySQL backup
+          [Timer]
+          OnCalendar=*-*-* 18:30:00 UTC
+          Persistent=true
+          [Install]
+          WantedBy=timers.target
+          UNITEOF
+          systemctl daemon-reload
+          systemctl enable --now llowa-backup.timer
+          echo "bootstrap done $(date -u +%FT%TZ)"
+
+  ElasticIp:
+    Type: AWS::EC2::EIP
+    DependsOn: GatewayAttachment
+    Properties:
+      Domain: vpc
+      Tags:
+        - { Key: Name, Value: llowa-prod }
+
+  ElasticIpAssociation:
+    Type: AWS::EC2::EIPAssociation
+    Properties:
+      AllocationId: !GetAtt ElasticIp.AllocationId
+      InstanceId: !Ref Instance
+
+  # ---------------------------------------------------------------- 백업(EBS 스냅샷, 매일 03:00 KST, 7개 보관)
+  DlmRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: dlm.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSDataLifecycleManagerServiceRole"
+
+  SnapshotPolicy:
+    Type: AWS::DLM::LifecyclePolicy
+    Properties:
+      Description: llowa-prod daily EBS snapshot keep 7
+      State: ENABLED
+      ExecutionRoleArn: !GetAtt DlmRole.Arn
+      PolicyDetails:
+        PolicyType: EBS_SNAPSHOT_MANAGEMENT
+        ResourceTypes: [INSTANCE]
+        TargetTags:
+          - { Key: Backup, Value: llowa-daily }
+        Schedules:
+          - Name: daily
+            CopyTags: true
+            CreateRule:
+              Interval: 24
+              IntervalUnit: HOURS
+              Times: ["18:00"]
+            RetainRule:
+              Count: 7
+
+  # ---------------------------------------------------------------- 알람
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: LLOWA alerts
+      Subscription:
+        - { Protocol: email, Endpoint: !Ref AlertEmail }
+
+  SystemStatusAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: 호스트(AWS 하드웨어) 문제 - 자동 복구 후 이메일
+      Namespace: AWS/EC2
+      MetricName: StatusCheckFailed_System
+      Dimensions:
+        - { Name: InstanceId, Value: !Ref Instance }
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Sub "arn:${AWS::Partition}:automate:${AWS::Region}:ec2:recover"
+        - !Ref AlertTopic
+
+  InstanceStatusAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: 인스턴스 OS 문제 - 이메일(필요하면 재부팅)
+      Namespace: AWS/EC2
+      MetricName: StatusCheckFailed_Instance
+      Dimensions:
+        - { Name: InstanceId, Value: !Ref Instance }
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 3
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  # ---------------------------------------------------------------- 예산(월 $10 / $20 / $30, 실제 + 예측)
+  MonthlyBudget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: !Sub "llowa-${AWS::StackName}-monthly"
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: { Amount: 30, Unit: USD }
+        # 크레딧/환불을 비용에서 빼지 않는다(빼면 무료 플랜 크레딧 때문에 알림이 울리지 않음)
+        CostTypes:
+          IncludeCredit: false
+          IncludeRefund: false
+      NotificationsWithSubscribers:
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 10, ThresholdType: ABSOLUTE_VALUE }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlertEmail }]
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 20, ThresholdType: ABSOLUTE_VALUE }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlertEmail }]
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 30, ThresholdType: ABSOLUTE_VALUE }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlertEmail }]
+        - Notification: { NotificationType: FORECASTED, ComparisonOperator: GREATER_THAN, Threshold: 10, ThresholdType: ABSOLUTE_VALUE }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlertEmail }]
+        - Notification: { NotificationType: FORECASTED, ComparisonOperator: GREATER_THAN, Threshold: 20, ThresholdType: ABSOLUTE_VALUE }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlertEmail }]
+        - Notification: { NotificationType: FORECASTED, ComparisonOperator: GREATER_THAN, Threshold: 30, ThresholdType: ABSOLUTE_VALUE }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlertEmail }]
+
+  # ---------------------------------------------------------------- GitHub Actions 배포 역할(OIDC)
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateOidcProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: GitHub Actions deploy role (environment production)
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If [CreateOidcProvider, !Ref GitHubOidcProvider, !Ref ExistingOidcProviderArn]
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                "token.actions.githubusercontent.com:aud": sts.amazonaws.com
+                "token.actions.githubusercontent.com:sub": !Sub "repo:${GitHubRepo}:environment:production"
+      Policies:
+        - PolicyName: llowa-deploy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: EcrLogin
+                Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Sid: EcrPush
+                Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:InitiateLayerUpload
+                  - ecr:UploadLayerPart
+                  - ecr:CompleteLayerUpload
+                  - ecr:PutImage
+                  - ecr:DescribeImages
+                Resource: !GetAtt EcrRepository.Arn
+              - Sid: SendCommandToInstance
+                Effect: Allow
+                Action: ssm:SendCommand
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Instance}"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}::document/AWS-RunShellScript"
+              - Sid: ReadCommandResult
+                Effect: Allow
+                Action:
+                  - ssm:GetCommandInvocation
+                  - ssm:ListCommandInvocations
+                Resource: "*"
+
+Outputs:
+  ElasticIp:
+    Description: API 서버 고정 IP. DNS 에서 api 의 A 레코드를 이 값으로
+    Value: !Ref ElasticIp
+  ApiDomain:
+    Description: API 주소
+    Value: !Sub "${ApiSubdomain}.${DomainName}"
+  EcrRepositoryUri:
+    Description: GitHub 변수 ECR_REPOSITORY 에는 마지막 / 뒤의 이름만 넣습니다
+    Value: !GetAtt EcrRepository.RepositoryUri
+  EcrRepositoryName:
+    Description: GitHub 변수 ECR_REPOSITORY 값
+    Value: !Ref EcrRepository
+  DeployRoleArn:
+    Description: GitHub 변수 AWS_DEPLOY_ROLE_ARN 값
+    Value: !GetAtt DeployRole.Arn
+  InstanceId:
+    Description: GitHub 변수 EC2_INSTANCE_ID 값. 접속은 SSM Session Manager
+    Value: !Ref Instance
+  BackupBucketName:
+    Description: DB 덤프 백업 S3 버킷(스택을 지워도 남음)
+    Value: !Ref BackupBucket
+  AlertTopicArn:
+    Description: 알람 SNS 토픽
+    Value: !Ref AlertTopic
+  NextSteps:
+    Description: 스택 생성 후 할 일
+    Value: !Sub "1) DNS: ${ApiSubdomain}.${DomainName} A 레코드 -> ${ElasticIp}  2) Parameter Store 에 /llowa/prod/GOOGLE_CLIENT_ID 등 입력  3) GitHub Environment production 변수 4개 등록  4) Actions 에서 server-deploy 실행  (자세한 내용 infra/aws/README.md)"
