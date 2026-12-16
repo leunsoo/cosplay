@@ -11,5 +11,7 @@ export default defineConfig({
     include: ['contract/**/*.contract.test.ts'],
     environment: 'node',
     testTimeout: 15000,
+    // 사용자 브라우저와 같은 한국 시간대로 Date를 해석한다(모임 일시 왕복 검증)
+    env: { TZ: 'Asia/Seoul' },
   },
 });
