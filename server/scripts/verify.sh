@@ -13,7 +13,7 @@ echo "[1/3] 단위·통합 테스트"
 echo "[2/3] MySQL로 서버 기동 (Flyway 마이그레이션 + 데모 시드)"
 (cd "$SERVER_DIR" && ./gradlew bootJar --no-daemon -q)
 mkdir -p "$SERVER_DIR/build"
-java -jar "$SERVER_DIR"/build/libs/llowa-server-*.jar \
+STORAGE_LOCAL_DIR="$SERVER_DIR/build/verify-uploads" java -jar "$SERVER_DIR"/build/libs/llowa-server-*.jar \
   --spring.profiles.active=local --server.port="$PORT" > "$LOG" 2>&1 &
 SERVER_PID=$!
 trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
