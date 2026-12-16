@@ -20,6 +20,7 @@ import kr.llowa.server.product.ProductDtos.UploadUrls;
 import kr.llowa.server.product.ProductDtos.UploadUrlsRequest;
 import kr.llowa.server.storage.UploadUrlIssuer;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -44,15 +45,21 @@ public class ProductController {
 
     private final ProductService productService;
     private final UploadUrlIssuer uploadUrlIssuer;
+    private final ApplicationEventPublisher events;
 
     @GetMapping
     public ApiResponse<ProductPage> list(@RequestParam(defaultValue = "1") @Min(1) @Max(10_000) int page) {
         return ApiResponse.success(productService.list(page));
     }
 
+    /** 검색은 누구나 가능. 로그인 상태(토큰이 있으면)로 첫 페이지를 검색하면 최근 검색어로 남긴다. */
     @GetMapping("/search")
-    public ApiResponse<ProductPage> search(@RequestParam @NotBlank @Size(max = 50) String keyword,
+    public ApiResponse<ProductPage> search(@AuthenticationPrincipal AuthUser me,
+            @RequestParam @NotBlank @Size(max = 50) String keyword,
             @RequestParam(defaultValue = "1") @Min(1) @Max(10_000) int page) {
+        if (me != null && page == 1) {
+            events.publishEvent(new ProductSearchedEvent(me.uuid(), keyword));
+        }
         return ApiResponse.success(productService.search(keyword, page));
     }
 
