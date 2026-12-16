@@ -7,6 +7,8 @@ import java.util.ArrayList;
 import java.util.List;
 import kr.llowa.server.common.BusinessException;
 import kr.llowa.server.common.ErrorCode;
+import kr.llowa.server.groupchat.GroupChatRoomRepository;
+import kr.llowa.server.groupchat.GroupTargetType;
 import kr.llowa.server.meetup.MeetupDtos.Member;
 import kr.llowa.server.meetup.MeetupDtos.MeetupDetail;
 import kr.llowa.server.meetup.MeetupDtos.MeetupItem;
@@ -25,6 +27,7 @@ public class MeetupService {
     private final MeetupMemberRepository memberRepository;
     private final UserService userService;
     private final Clock clock;
+    private final GroupChatRoomRepository groupChatRoomRepository;
 
     /** ALL: 진행 중(가까운 순) 다음에 종료(최근 순). */
     @Transactional(readOnly = true)
@@ -79,6 +82,8 @@ public class MeetupService {
         Meetup m = get(meetupId);
         requireHost(m, uuid);
         meetupRepository.delete(m); // 참가자는 FK ON DELETE CASCADE
+        // 그룹 채팅방은 모임을 FK로 참조하지 않으므로(행사·모임 공용 테이블) 직접 지운다. 메시지는 CASCADE
+        groupChatRoomRepository.deleteByTargetTypeAndTargetId(GroupTargetType.MEETUP, meetupId);
     }
 
     @Transactional

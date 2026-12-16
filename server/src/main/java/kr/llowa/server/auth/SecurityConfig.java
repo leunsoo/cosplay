@@ -58,6 +58,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/auth/reissue", "/api/v1/auth/logout", "/api/v1/auth/dev-login")
                         .permitAll()
                         .requestMatchers("/oauth2/**", "/login/oauth2/**", "/error").permitAll()
+                        // WebSocket(SockJS) 핸드셰이크. 인증은 STOMP CONNECT 프레임에서 StompAuthInterceptor가 한다
+                        .requestMatchers("/ws/**").permitAll()
                         .requestMatchers("/api/v1/auth/register").hasRole("TEMP")
                         .requestMatchers("/api/v1/user/profile-image-upload-url").hasAnyRole("TEMP", "MEMBER", "ADMIN")
                         .requestMatchers("/api/**").hasAnyRole("MEMBER", "ADMIN")
@@ -113,6 +115,7 @@ public class SecurityConfig {
         config.setAllowCredentials(true);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", config);
+        source.registerCorsConfiguration("/ws/**", config);
         return source;
     }
 

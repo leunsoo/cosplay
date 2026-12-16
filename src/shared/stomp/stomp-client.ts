@@ -8,6 +8,7 @@ import {
   SubscribeInfo,
 } from './stomp-client.types';
 import { getStompConfig, StompConfig } from './config';
+import { resolveStompConnectHeaders } from './connect-headers';
 
 export class StompClient {
   private client: Client;
@@ -26,6 +27,14 @@ export class StompClient {
       heartbeatIncoming: this.config.heartbeatIncoming,
       heartbeatOutgoing: this.config.heartbeatOutgoing,
       reconnectDelay: this.config.reconnectDelay,
+
+      // (재)연결할 때마다 최신 액세스 토큰을 CONNECT 헤더에 싣는다
+      beforeConnect: async (client: Client) => {
+        client.connectHeaders = {
+          ...(this.config.connectHeaders || {}),
+          ...(await resolveStompConnectHeaders()),
+        };
+      },
 
       onConnect: (frame: IFrame) => {
         this.resubscribeAll();
