@@ -1,0 +1,11 @@
+# AWS 인스턴스용 오버라이드. server/docker-compose.prod.yml(인스턴스에는 docker-compose.prod.yml 이름으로 복사됨)과 함께 쓴다.
+#   docker compose -f docker-compose.prod.yml -f compose.aws.yml up -d --no-build
+# - 인스턴스에서는 빌드하지 않고 ECR 이미지(SERVER_IMAGE)만 쓴다.
+# - 기본 compose가 서버 컨테이너에 넘기지 않는 변수(쿠키 SameSite, 스토리지 서명 키)를 추가로 넘긴다.
+services:
+  server:
+    build: !reset null
+    environment:
+      # 프론트(도메인 루트)와 API(api.도메인)는 같은 사이트이므로 Lax
+      AUTH_COOKIE_SAME_SITE: ${AUTH_COOKIE_SAME_SITE:-Lax}
+      STORAGE_SIGNING_SECRET: ${STORAGE_SIGNING_SECRET:?STORAGE_SIGNING_SECRET 필요}

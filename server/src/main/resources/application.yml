@@ -1,0 +1,57 @@
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/llowa?serverTimezone=Asia/Seoul&characterEncoding=UTF-8}
+    username: ${DB_USERNAME:llowa}
+    password: ${DB_PASSWORD:llowa}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        default_batch_fetch_size: 100
+  flyway:
+    enabled: true
+
+server:
+  # 프록시(로드밸런서) 뒤에서 OAuth redirect_uri가 https 외부 주소로 만들어지도록
+  forward-headers-strategy: framework
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
+llowa:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}
+  auth:
+    # 기본값 없음: 운영에서는 반드시 환경변수로 넣는다(32바이트 이상)
+    jwt-secret: ${JWT_SECRET}
+    access-token-ttl: 30m
+    refresh-token-ttl: 14d
+    frontend-base-url: ${FRONTEND_BASE_URL:http://localhost:3000}
+    dev-login-enabled: false
+    cookie:
+      name: refresh_token
+      path: /api/v1/auth
+      # 프론트(vercel)와 API 도메인이 다르면 None + Secure 가 필요하다
+      secure: ${AUTH_COOKIE_SECURE:true}
+      same-site: ${AUTH_COOKIE_SAME_SITE:None}
+      domain: ${AUTH_COOKIE_DOMAIN:}
+  oauth:
+    google:
+      client-id: ${GOOGLE_CLIENT_ID:}
+      client-secret: ${GOOGLE_CLIENT_SECRET:}
+    kakao:
+      client-id: ${KAKAO_CLIENT_ID:}
+      client-secret: ${KAKAO_CLIENT_SECRET:}
+  storage:
+    public-base-url: ${PUBLIC_BASE_URL:http://localhost:8080}
+    local-dir: ${STORAGE_LOCAL_DIR:./data/uploads}
+    signing-secret: ${STORAGE_SIGNING_SECRET:${JWT_SECRET}}
+    upload-url-ttl: 10m
