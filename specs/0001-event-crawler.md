@@ -332,3 +332,12 @@ UI가 없는 작업이라 반응형 기준은 해당 없음.
 
 - [developer] 구현 완료(V1~V8 반영). 검증: vitest 60/60, tsc(크롤러/루트) 통과, 크롤러 eslint/prettier 통과, --help 경고 없음, 무네트워크 실행 exit 1. build는 앱 쪽 Invalid URL(env)로 실패(크롤러 무관).
 - [developer] V9/V10 구현. 검증: `npx vitest run scripts/event-crawler` 7 files/68 tests 통과, `npx tsc -p scripts/event-crawler` 0, `npx tsc --noEmit -p .` 0, `npx eslint scripts/event-crawler` 0, `npx prettier --check scripts/event-crawler docs/event-ingest-api.md .github` 통과, `node scripts/event-crawler/main.ts --help` exit 0. 기존 테스트는 3소스 기본값에 맞게 갱신(회귀 아님: 주 소스 판정 규칙 변경 반영).
+
+### 실사이트 검증 (2026-12-17, 마스터)
+
+- 사용자 브라우저로 실제 응답을 받아 파서에 통과시킴. comicw `/c/8`의 `script#cwcal-data`(408건)와 상세 `dl.cw-detail-facts`는 서버 HTML에 그대로 있어 기존 파서로 정상.
+- **버그 발견:** comicw.net 메인 `table#comic-info-table`은 서버 HTML에서 비어 있고 JS가 `POST /d/ajax.main.php`(type=comic) JSON으로 채움 → 기존 comicw-official 파서는 실제로는 항상 0건(failed)이었음. 또 실제 `submitLink`는 따옴표 없는 href라 DOM 기준 정규식도 맞지 않았음.
+- 수정: comicw-official을 JSON 엔드포인트 폼 POST로 변경(`HttpClient.postForm`, robots·간격·재시도 동일 적용), 링크 없는 행(345 청주)은 제목 회차 번호로 id. SUBFES는 실측상 주소 없는 행사가 많아 장소명으로 시·도 추정 보완. 관련성 키워드에 온리전·페스타·페스티벌 추가(디. 페스타 등 누락 확인).
+- 실데이터 결과(2026-12-17 기준 미래·국내·관련): 코믹월드 341~345, 일러스타 페스 15, 디. 페스타 36·37회, 다이스 페스타, 픽셀아트 온리전, 명일방주 페스티벌. 코믹월드 341은 comicw-official과 subfes가 1건으로 병합됨.
+- `npx vitest run scripts/event-crawler` 71/71, tsc(크롤러·루트)·eslint·prettier 통과.
+- [qa-reviewer] 추가 수정분 APPROVE(71/71). 권고 1(행 전부 invalid면 ok로 보이는 조용한 0건) 반영: run.ts에서 failed 처리 + 테스트, 72/72 통과. comicw.net robots.txt는 사용자 브라우저로 실측해 `/d/` Disallow 없음 확인(Disallow는 /bbs/new.php, /my/뿐).

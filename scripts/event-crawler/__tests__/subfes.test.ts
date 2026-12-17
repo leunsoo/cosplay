@@ -20,6 +20,19 @@ const AT = NOW.toISOString();
 const URL84 = 'https://subfes.com/events/84';
 
 describe('subfes', () => {
+  it('주소가 없으면 장소명으로 시·도를 추정한다(실측: 주소 없는 행사 다수)', () => {
+    const ld = {
+      '@type': 'Event',
+      name: '코믹월드 341 일산',
+      startDate: '2027-01-09',
+      endDate: '2027-01-10',
+      location: { '@type': 'Place', name: '경기 고양 일산 킨텍스 제1전시장' },
+    };
+    const r = mapLdEvent(ld, URL84, AT);
+    if (r.kind !== 'event') throw new Error('expected event');
+    expect(r.event).toMatchObject({ region: '경기도', isOverseas: false });
+  });
+
   it('sitemap에서 /events/{숫자}만 추출한다', () => {
     expect(extractSubfesEventUrls(SUBFES_SITEMAP_XML).sort()).toEqual([
       'https://subfes.com/events/7',

@@ -9,7 +9,7 @@ import { parseComicwOfficial } from '../sources/comicw-official.ts';
 import {
   COMICW_OFFICIAL_ROWS as R,
   comicwListHtml,
-  comicwMainHtml,
+  comicwFairInfoJson,
   ROBOTS_COMICW,
   ROBOTS_SUBFES,
   SUBFES_SITEMAP_XML,
@@ -20,18 +20,8 @@ import { fakeClock, NOW, opts, routedFetch } from './helpers.ts';
 const AT = NOW.toISOString();
 
 describe('parseComicwOfficial', () => {
-  it('모바일 장소 span이 없으면 데스크톱 칸에서 "장소 :" 라벨을 빼고 장소를 읽는다', () => {
-    const r = parseComicwOfficial(comicwMainHtml([R.noMobilePlace]), AT);
-    expect(r).toMatchObject({ fetched: 1, invalid: 0 });
-    expect(r.events[0]).toMatchObject({
-      sourceEventId: '345',
-      venue: '청주 오스코',
-      region: '충청북도',
-    });
-  });
-
-  it('2행 이상을 파싱하고 /e/{n}에서 id를 추출한다', () => {
-    const r = parseComicwOfficial(comicwMainHtml([R.ok1, R.ok2]), AT);
+  it('JSON 행을 파싱하고 submitLink의 /e/{n}에서 id를 추출한다', () => {
+    const r = parseComicwOfficial(comicwFairInfoJson([R.ok1, R.ok2]), AT);
     expect(r).toMatchObject({ fetched: 2, invalid: 0 });
     const [a, b] = r.events;
     expect(a).toMatchObject({
@@ -59,20 +49,24 @@ describe('parseComicwOfficial', () => {
     }
   });
 
-  it('링크 없는 행/잘못된 날짜 행은 건너뛰고 invalid로 센다', () => {
+  it('링크가 없으면 제목 회차로 id를 정하고, 그것도 없거나 날짜가 틀리면 invalid', () => {
     const r = parseComicwOfficial(
-      comicwMainHtml([R.ok1, R.noLink, R.badDate]),
+      comicwFairInfoJson([R.ok1, R.noLink, R.noId, R.badDate]),
       AT
     );
-    expect(r.fetched).toBe(3);
+    expect(r.fetched).toBe(4);
     expect(r.invalid).toBe(2);
-    expect(r.events.map((e) => e.sourceEventId)).toEqual(['341']);
+    expect(r.events.map((e) => e.sourceEventId)).toEqual(['341', '345']);
+    expect(r.events[1]).toMatchObject({
+      sourceUrl: 'https://comicw.net/e/345',
+      venue: '청주 오스코',
+      region: '충청북도',
+    });
   });
 
-  it('테이블이 없으면 throw(구조 변경)', () => {
-    expect(() => parseComicwOfficial('<html></html>', AT)).toThrow(
-      /comic-info-table/
-    );
+  it('JSON이 아니거나 배열이 아니면 throw(구조 변경)', () => {
+    expect(() => parseComicwOfficial('<html></html>', AT)).toThrow(/not JSON/);
+    expect(() => parseComicwOfficial('{"a":1}', AT)).toThrow(/not an array/);
   });
 
   it('장소 -> 시·도 매핑 표', () => {
@@ -109,7 +103,7 @@ function crawl(routes: Parameters<typeof routedFetch>[0], over = {}) {
 
 const routes = {
   'https://comicw.net/robots.txt': ROBOTS_COMICW,
-  'https://comicw.net/': comicwMainHtml([R.ok1, R.ok2]),
+  'https://comicw.net/d/ajax.main.php': comicwFairInfoJson([R.ok1, R.ok2]),
   'https://comicw.net/c/8': comicwListHtml(),
   'https://subfes.com/robots.txt': ROBOTS_SUBFES,
   'https://subfes.com/sitemap.xml': SUBFES_SITEMAP_XML,
@@ -121,7 +115,10 @@ const routes = {
 describe('comicw-official 파이프라인', () => {
   it('원시 행 0건이면 failed("0 events")', async () => {
     const { result } = crawl(
-      { ...routes, 'https://comicw.net/': comicwMainHtml([]) },
+      {
+        ...routes,
+        'https://comicw.net/d/ajax.main.php': comicwFairInfoJson([]),
+      },
       { sources: ['comicw-official'] }
     );
     const r = await result;
@@ -133,16 +130,43 @@ describe('comicw-official 파이프라인', () => {
     expect(r.exitCode).toBe(1);
   });
 
-  it('메인 요청은 1회이고 comicw와 robots를 공유한다', async () => {
+  it('응답 행이 전부 invalid면 failed("all ... invalid")', async () => {
+    const { result } = crawl(
+      {
+        ...routes,
+        'https://comicw.net/d/ajax.main.php': JSON.stringify([
+          { name: '필드명이 바뀐 행', start_date: '2027-01-09' },
+        ]),
+      },
+      { sources: ['comicw-official'] }
+    );
+    const r = await result;
+    expect(r.report.sources[0]).toMatchObject({
+      status: 'failed',
+      error: expect.stringContaining('invalid'),
+    });
+  });
+
+  it('type=comic 폼 POST 1회이고 comicw와 robots를 공유한다', async () => {
     const { result, calls } = crawl(routes, {
       sources: ['comicw', 'comicw-official'],
     });
     const r = await result;
     expect(r.exitCode).toBe(0);
-    expect(calls.filter((c) => c.url === 'https://comicw.net/').length).toBe(1);
+    expect(
+      calls.filter((c) => c.url === 'https://comicw.net/d/ajax.main.php').length
+    ).toBe(1);
     expect(
       calls.filter((c) => c.url === 'https://comicw.net/robots.txt').length
     ).toBe(1);
+    const post = calls.find(
+      (c) => c.url === 'https://comicw.net/d/ajax.main.php'
+    );
+    expect(post?.init?.method).toBe('POST');
+    expect(String(post?.init?.body)).toBe('type=comic');
+    expect(
+      (post?.init?.headers as Record<string, string>)['content-type']
+    ).toContain('application/x-www-form-urlencoded');
     expect(r.records.filter((e) => e.source === 'comicw-official').length).toBe(
       2
     );
@@ -152,7 +176,7 @@ describe('comicw-official 파이프라인', () => {
     const bothBad = await crawl(
       {
         ...routes,
-        'https://comicw.net/': '<html></html>',
+        'https://comicw.net/d/ajax.main.php': '<html></html>',
         'https://comicw.net/c/8': '<html></html>',
       },
       { sources: ['comicw', 'comicw-official', 'subfes'] }
@@ -160,7 +184,7 @@ describe('comicw-official 파이프라인', () => {
     expect(bothBad.exitCode).toBe(1);
 
     const officialBad = await crawl(
-      { ...routes, 'https://comicw.net/': '<html></html>' },
+      { ...routes, 'https://comicw.net/d/ajax.main.php': '<html></html>' },
       { sources: ['comicw', 'comicw-official', 'subfes'] }
     ).result;
     expect(officialBad.exitCode).toBe(0);
@@ -176,7 +200,7 @@ describe('comicw-official 파이프라인', () => {
 
 describe('comicw-official 병합', () => {
   it('subfes의 같은 행사와 병합되고 comicw-official 값이 우선한다', () => {
-    const official = parseComicwOfficial(comicwMainHtml([R.ok1]), AT)
+    const official = parseComicwOfficial(comicwFairInfoJson([R.ok1]), AT)
       .events[0]!;
     const comicw = {
       ...official,

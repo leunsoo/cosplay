@@ -17,6 +17,8 @@ export const DEFAULT_OUT = '.crawl-output/events.json';
 
 export const COMICW_BASE = 'https://comicw.net';
 export const COMICW_MAIN_URL = `${COMICW_BASE}/`;
+/** 메인 '행사정보' 표가 브라우저에서 불러오는 공개 조회 엔드포인트(POST type=comic, JSON 배열) */
+export const COMICW_FAIR_INFO_URL = `${COMICW_BASE}/d/ajax.main.php`;
 export const COMICW_LIST_URL = `${COMICW_BASE}/c/8`;
 export const SUBFES_BASE = 'https://subfes.com';
 export const SUBFES_SITEMAP_URL = `${SUBFES_BASE}/sitemap.xml`;
@@ -31,6 +33,10 @@ export const COSPLAY_KEYWORDS = [
   '일러스타',
   'agf',
   '동인',
+  // 실측(2026-12-17) SUBFES에서 놓친 동인·서브컬처 행사 보완: 디. 페스타, ○○ 온리전, 게임 페스티벌
+  '온리전',
+  '페스타',
+  '페스티벌',
 ];
 /** comicw category 중 기본적으로 관련 행사로 보는 값 */
 export const COSPLAY_CATEGORIES = ['종합이벤트', '온리전'];

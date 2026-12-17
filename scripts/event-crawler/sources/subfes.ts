@@ -2,7 +2,11 @@ import { z } from 'zod';
 import { SUBFES_BASE, SUBFES_SITEMAP_URL } from '../config.ts';
 import { HttpError, RobotsDeniedError } from '../http/client.ts';
 import { isCosplayRelatedByRule } from '../relevance.ts';
-import { isDomesticRegion, normalizeRegion } from '../region.ts';
+import {
+  isDomesticRegion,
+  normalizeRegion,
+  regionFromVenue,
+} from '../region.ts';
 import { CrawledEventSchema, type CrawledEvent } from '../schema.ts';
 import type { SourceAdapter, SourceResult } from '../types.ts';
 
@@ -130,7 +134,7 @@ export function mapLdEvent(
 
   const addr = r.location?.address;
   const addrObj = typeof addr === 'object' && addr !== null ? addr : undefined;
-  const region = normalizeRegion(addrObj?.addressRegion);
+  const venue = (r.location?.name ?? '').trim();
   const address =
     typeof addr === 'string'
       ? addr.trim()
@@ -142,6 +146,10 @@ export function mapLdEvent(
           .map((s) => (s ?? '').trim())
           .filter(Boolean)
           .join(' ');
+  // 주소가 없는 행사가 많다(실측 2026-12-17). 그때는 장소명·주소 문자열로 시·도를 추정한다.
+  const region =
+    normalizeRegion(addrObj?.addressRegion) ||
+    regionFromVenue(`${venue} ${address}`);
   const organizer = Array.isArray(r.organizer) ? r.organizer[0] : r.organizer;
   const title = r.name.trim();
   const start = dateOnly(r.startDate);
@@ -156,7 +164,7 @@ export function mapLdEvent(
     // JSON-LD에 카테고리 정보가 없다.
     category: '서브컬처',
     region,
-    venue: (r.location?.name ?? '').trim(),
+    venue,
     isCosplayRelated: isCosplayRelatedByRule(title),
     isOverseas: !isDomesticRegion(region),
     collectedAt,

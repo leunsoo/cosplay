@@ -71,6 +71,12 @@ export async function runCrawl(deps: RunDeps): Promise<CrawlResult> {
       if (result.fetched === 0) {
         throw new Error('0 events — structure changed?');
       }
+      // 응답은 왔지만 전부 검증 실패 = 필드명이 바뀐 경우(조용한 0건)도 실패로 드러낸다.
+      if (result.events.length === 0 && result.invalid > 0) {
+        throw new Error(
+          `all ${result.invalid} records invalid — structure changed?`
+        );
+      }
       const kept = filterEvents(result.events, options, now);
       report.kept = kept.length;
       records.push(...kept);

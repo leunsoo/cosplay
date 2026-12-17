@@ -15,7 +15,7 @@ import { CrawledEventSchema, MergedEventSchema } from '../schema.ts';
 import {
   COMICW_OFFICIAL_ROWS,
   comicwListHtml,
-  comicwMainHtml,
+  comicwFairInfoJson,
   ROBOTS_COMICW,
   ROBOTS_SUBFES,
   SUBFES_SITEMAP_XML,
@@ -25,7 +25,9 @@ import { fakeClock, NOW, opts, routedFetch, textRes } from './helpers.ts';
 
 const okRoutes = {
   'https://comicw.net/robots.txt': ROBOTS_COMICW,
-  'https://comicw.net/': comicwMainHtml([COMICW_OFFICIAL_ROWS.ok1]),
+  'https://comicw.net/d/ajax.main.php': comicwFairInfoJson([
+    COMICW_OFFICIAL_ROWS.ok1,
+  ]),
   'https://comicw.net/c/8': comicwListHtml(),
   'https://subfes.com/robots.txt': ROBOTS_SUBFES,
   'https://subfes.com/sitemap.xml': SUBFES_SITEMAP_XML,
@@ -98,7 +100,7 @@ describe('runCrawl', () => {
     const { result } = crawl({
       ...okRoutes,
       'https://comicw.net/c/8': '<html>changed</html>',
-      'https://comicw.net/': '<html>changed</html>',
+      'https://comicw.net/d/ajax.main.php': '<html>changed</html>',
     });
     const r = await result;
     expect(r.exitCode).toBe(1);
@@ -114,7 +116,7 @@ describe('runCrawl', () => {
     const { result } = crawl({
       ...okRoutes,
       'https://comicw.net/c/8': comicwListHtml([]),
-      'https://comicw.net/': comicwMainHtml([]),
+      'https://comicw.net/d/ajax.main.php': comicwFairInfoJson([]),
     });
     const r = await result;
     expect(r.report.sources[0]).toMatchObject({
@@ -229,7 +231,8 @@ describe('cli', () => {
       input: string | URL | Request,
       init?: RequestInit
     ) => {
-      if (init?.method === 'POST') {
+      // 수집용 POST(comicw ajax.main.php)는 크롤링이고, 그 외 POST만 ingest로 본다.
+      if (init?.method === 'POST' && !String(input).includes('ajax.main.php')) {
         posts.push({ url: String(input), init });
         return textRes('{}', 200);
       }
@@ -321,7 +324,7 @@ describe('cli', () => {
       input: string | URL | Request,
       init?: RequestInit
     ) =>
-      init?.method === 'POST'
+      init?.method === 'POST' && !String(input).includes('ajax.main.php')
         ? textRes('no', 500)
         : base.fetchImpl(input, init)) as typeof fetch;
     const out: string[] = [];

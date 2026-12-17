@@ -63,7 +63,7 @@ export const COMICW_EVENTS = [
   },
   {
     id: 435,
-    title: '온라인 페스타',
+    title: '온라인 굿즈전',
     start: '2027-05-01',
     end: '2027-05-02',
     category: '온라인',
@@ -158,55 +158,68 @@ export function subfesEventHtml(
 export const ROBOTS_COMICW = `User-agent: *\nDisallow: /bbs/new.php\nDisallow: /my/\n`;
 export const ROBOTS_SUBFES = `User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /events/*/booths?\n`;
 
-// comicw.net 메인 table#comic-info-table 최소 fixture (실측 행 구조를 손으로 축약)
+// comicw.net 메인 '행사정보' 표가 쓰는 POST /d/ajax.main.php (type=comic) 응답의 최소 fixture.
+// 실측(2026-12-17) 필드 구성을 손으로 축약했다.
 function officialRow(o: {
   title: string;
-  dates: string;
   place: string;
-  href?: string;
-  noMobilePlace?: boolean;
-}): string {
-  const mobile = o.noMobilePlace
-    ? ''
-    : `<span class="event-place-mobile">${o.place}</span>`;
-  return `<tr class="fare-info"><th><span class="end no">진행중</span><span class="event-title">${o.title}</span></th><th class="event-theme"><span class="event-tag">#태그</span></th><th class="mobile-align event-date-cell"><span class="event-date">기간 : </span>${o.dates}${mobile}</th><th class="mobile-align"><span class="event-place-desktop"><span class="event-place">장소 : </span>${o.place}</span></th></tr>
-<tr><td class="fare-btn">${o.href ? `<a href="${o.href}">부스 신청</a>` : ''}</td></tr>`;
+  startDate: string;
+  endDate: string;
+  submitLink?: string;
+}) {
+  return {
+    title: o.title,
+    theme: '',
+    place: o.place,
+    tag: '',
+    status: '0',
+    boothStatus: 0,
+    startDate: o.startDate,
+    endDate: o.endDate,
+    submitLink: o.submitLink ?? '',
+    baggageLink: '',
+    guideLink: '',
+    ticketLink: '',
+  };
 }
 
 export const COMICW_OFFICIAL_ROWS = {
   ok1: officialRow({
     title: '코믹월드 341 일산',
-    dates:
-      '2027-01-09 <span class="mobile-display mobile"></span><span class="mobile-display">~</span> 2027-01-10',
     place: '일산 킨텍스',
-    href: 'https://comicw.net/e/341',
+    startDate: '2027-01-09',
+    endDate: '2027-01-10',
+    submitLink: 'https://comicw.net/e/341',
   }),
   ok2: officialRow({
     title: '코믹월드 342 부산',
-    dates: '2027-02-06 <span class="mobile-display">~</span> 2027-02-07',
     place: '부산 벡스코',
-    href: 'https://comicw.net/e/342',
+    startDate: '2027-02-06',
+    endDate: '2027-02-07',
+    submitLink: 'https://comicw.net/e/342',
   }),
+  // 접수 전이라 링크가 비어 있는 행(실측: 345 청주) -> 제목 회차로 id
   noLink: officialRow({
-    title: '링크 없는 행사',
-    dates: '2027-03-06 <span class="mobile-display">~</span> 2027-03-07',
-    place: '서울 세텍',
-  }),
-  noMobilePlace: officialRow({
     title: '코믹월드 345 청주',
-    dates: '2027-04-24 <span class="mobile-display">~</span> 2027-04-25',
     place: '청주 오스코',
-    href: 'https://comicw.net/e/345',
-    noMobilePlace: true,
+    startDate: '2027-04-24',
+    endDate: '2027-04-25',
+  }),
+  noId: officialRow({
+    title: '특별 행사',
+    place: '서울 세텍',
+    startDate: '2027-03-06',
+    endDate: '2027-03-07',
   }),
   badDate: officialRow({
-    title: '날짜 오류 행사',
-    dates: '2027-13-40 <span class="mobile-display">~</span> 2027-13-41',
+    title: '코믹월드 344 일산',
     place: '서울 코엑스',
-    href: 'https://comicw.net/e/344',
+    startDate: '2027-13-40',
+    endDate: '2027-13-41',
+    submitLink: 'https://comicw.net/e/344',
   }),
 };
 
-export function comicwMainHtml(rows: string[]): string {
-  return `<html><body><table id="comic-info-table"><tbody>${rows.join('\n')}</tbody></table></body></html>`;
+export function comicwFairInfoJson(rows: object[]): string {
+  return JSON.stringify(rows);
 }

@@ -26,6 +26,13 @@ export interface HttpResponse {
 
 export interface HttpClient {
   get(url: string): Promise<HttpResponse>;
+  /** application/x-www-form-urlencoded POST (사이트 자체 화면이 쓰는 공개 조회 엔드포인트용) */
+  postForm(url: string, form: Record<string, string>): Promise<HttpResponse>;
+}
+
+interface RequestOptions {
+  method: 'GET' | 'POST';
+  body?: string;
 }
 
 export class HttpError extends Error {
@@ -104,7 +111,10 @@ export function createHttpClient(deps: HttpClientDeps = {}): HttpClient {
   }
 
   /** 단일 URL 요청(리다이렉트는 따라가지 않음) + 재시도. */
-  async function requestWithRetry(url: string): Promise<RawResponse> {
+  async function requestWithRetry(
+    url: string,
+    opts: RequestOptions = { method: 'GET' }
+  ): Promise<RawResponse> {
     const origin = new URL(url).origin;
     for (let attempt = 0; ; attempt++) {
       await throttle(origin);
@@ -112,11 +122,19 @@ export function createHttpClient(deps: HttpClientDeps = {}): HttpClient {
       let failure: string | undefined;
       let status: number | undefined;
       try {
+        const headers: Record<string, string> = {
+          'user-agent': USER_AGENT,
+          accept:
+            'text/html,application/xml,application/json,text/plain,*/*;q=0.8',
+        };
+        if (opts.body !== undefined) {
+          headers['content-type'] =
+            'application/x-www-form-urlencoded; charset=UTF-8';
+        }
         const res = await fetchImpl(url, {
-          headers: {
-            'user-agent': USER_AGENT,
-            accept: 'text/html,application/xml,text/plain,*/*;q=0.8',
-          },
+          method: opts.method,
+          body: opts.body,
+          headers,
           redirect: 'manual',
           signal: AbortSignal.timeout(timeoutMs),
         });
@@ -175,35 +193,48 @@ export function createHttpClient(deps: HttpClientDeps = {}): HttpClient {
     return policy;
   }
 
-  return {
-    async get(startUrl: string): Promise<HttpResponse> {
-      let current = startUrl;
-      for (let hops = 0; hops <= MAX_REDIRECTS; hops++) {
-        const u = new URL(current);
-        if (u.protocol !== 'https:' && u.protocol !== 'http:') {
-          throw new HttpError(`unsupported protocol: ${u.protocol}`);
-        }
-        // 리다이렉트로 호스트가 바뀌면 새 호스트 기준으로 robots를 다시 확인한다.
-        const policy = await getPolicy(u.origin);
-        if (policy.denyAll) {
-          throw new RobotsDeniedError(
-            `robots.txt unavailable for ${u.origin}; requests refused`
-          );
-        }
-        if (!isAllowed(policy, u.pathname + u.search)) {
-          throw new RobotsDeniedError(`robots.txt disallows ${current}`);
-        }
-        const res = await requestWithRetry(current);
-        if (res.status >= 300 && res.status < 400 && res.location) {
-          current = new URL(res.location, current).href;
-          continue;
-        }
-        if (res.status >= 200 && res.status < 300) {
-          return { status: res.status, url: current, text: res.text };
-        }
-        throw new HttpError(`HTTP ${res.status} for ${current}`, res.status);
+  async function request(
+    startUrl: string,
+    first: RequestOptions
+  ): Promise<HttpResponse> {
+    let current = startUrl;
+    let opts = first;
+    for (let hops = 0; hops <= MAX_REDIRECTS; hops++) {
+      const u = new URL(current);
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') {
+        throw new HttpError(`unsupported protocol: ${u.protocol}`);
       }
-      throw new HttpError(`too many redirects from ${startUrl}`);
-    },
+      // 리다이렉트로 호스트가 바뀌면 새 호스트 기준으로 robots를 다시 확인한다.
+      const policy = await getPolicy(u.origin);
+      if (policy.denyAll) {
+        throw new RobotsDeniedError(
+          `robots.txt unavailable for ${u.origin}; requests refused`
+        );
+      }
+      if (!isAllowed(policy, u.pathname + u.search)) {
+        throw new RobotsDeniedError(`robots.txt disallows ${current}`);
+      }
+      const res = await requestWithRetry(current, opts);
+      if (res.status >= 300 && res.status < 400 && res.location) {
+        current = new URL(res.location, current).href;
+        // 브라우저와 같이 리다이렉트 뒤에는 GET으로 바꾼다.
+        opts = { method: 'GET' };
+        continue;
+      }
+      if (res.status >= 200 && res.status < 300) {
+        return { status: res.status, url: current, text: res.text };
+      }
+      throw new HttpError(`HTTP ${res.status} for ${current}`, res.status);
+    }
+    throw new HttpError(`too many redirects from ${startUrl}`);
+  }
+
+  return {
+    get: (url) => request(url, { method: 'GET' }),
+    postForm: (url, form) =>
+      request(url, {
+        method: 'POST',
+        body: new URLSearchParams(form).toString(),
+      }),
   };
 }

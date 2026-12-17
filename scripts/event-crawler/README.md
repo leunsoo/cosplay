@@ -30,7 +30,7 @@ node scripts/event-crawler/main.ts --enrich-detail --max-detail=30
 ## 소스별 수집 항목
 
 - **comicw** (https://comicw.net/c/8, 주 소스): 목록 페이지의 `script#cwcal-data` JSON 1회 요청. 제목, 일정, 분야(category), 지역, 장소, 상세 URL. `--enrich-detail`이면 상세의 `분야`·`키워드`(keywords).
-- **comicw-official** (https://comicw.net/ 메인, 주 소스): `table#comic-info-table`의 `tr.fare-info` 행에서 코믹월드 자체 행사의 제목, 기간, 장소와 다음 행의 `/e/{n}` 링크(id·sourceUrl). 장소->시·도는 `region.ts`의 매핑 표(표에 없으면 빈 region = 기본 제외). 요청 1회, comicw와 같은 호스트라 robots·간격을 공유합니다. 병합 우선순위는 comicw-official > comicw > subfes.
+- **comicw-official** (https://comicw.net/ 메인의 '행사정보' 표, 주 소스): 이 표는 서버 HTML에서는 비어 있고 브라우저가 `POST /d/ajax.main.php` (`type=comic`)로 받은 JSON 배열을 그립니다(2026-12-17 실측). 그래서 이 공개 조회 엔드포인트를 폼 POST 1회로 호출해 제목, 기간, 장소, `submitLink`의 `/e/{n}`(없으면 제목의 회차 번호)을 읽습니다. 장소->시·도는 `region.ts`의 매핑 표(표에 없으면 빈 region = 기본 제외). comicw와 같은 호스트라 robots·간격을 공유합니다. 병합 우선순위는 comicw-official > comicw > subfes.
 - **subfes** (https://subfes.com, 보조): `/sitemap.xml`의 `/events/{id}` 상세 JSON-LD(Event). 행사명, 일정, 장소명, 주소, 좌표, 대표 이미지 **원본 URL**, 주최자명·주최 공식 URL, 상태(취소는 제외, 연기는 `status: "postponed"`).
 
 ## 수집하지 않는 것

@@ -7,6 +7,7 @@ import {
   parseComicwList,
 } from '../sources/comicw.ts';
 import { CrawledEventSchema } from '../schema.ts';
+import { isCosplayRelatedByRule } from '../relevance.ts';
 import {
   COMICW_DETAIL_HTML,
   COMICW_DETAIL_NO_COSPLAY_HTML,
@@ -181,5 +182,22 @@ describe('comicw adapter enrich', () => {
     const r = await run;
     expect(r.warnings?.length).toBe(1);
     expect(r.events.length).toBeGreaterThan(0);
+  });
+});
+
+describe('관련성 키워드 (실측 2026-12-17 보완)', () => {
+  it('디. 페스타·온리전·게임 페스티벌은 관련 행사, 일반 콘서트는 아님', () => {
+    expect(isCosplayRelatedByRule('제36회 디. 페스타')).toBe(true);
+    expect(
+      isCosplayRelatedByRule(
+        '점집 2회 Live Pixel Market (한국 픽셀아트 온리전)'
+      )
+    ).toBe(true);
+    expect(isCosplayRelatedByRule('명일방주: 엔드필드 1주년 페스티벌')).toBe(
+      true
+    );
+    expect(isCosplayRelatedByRule('kanekoayano Live in Seoul 2027')).toBe(
+      false
+    );
   });
 });
