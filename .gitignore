@@ -40,8 +40,9 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# cluade
+# claude
 .claudeignore
+.claude/settings.local.json
 *storybook.log
 storybook-static
 
