@@ -16,7 +16,8 @@
     "coverage": "vitest run --coverage",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
-    "test:contract": "vitest run --config vitest.contract.config.ts"
+    "test:contract": "vitest run --config vitest.contract.config.ts",
+    "crawl:events": "node scripts/event-crawler/main.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",

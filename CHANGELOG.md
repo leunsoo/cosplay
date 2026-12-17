@@ -7,6 +7,8 @@
 
 ### Added
 
+- 코스프레 행사 일정 크롤러 독립 모듈 추가 (comicw·comicw-official·subfes) ([0001](specs/0001-event-crawler.md))
+
 ### Changed
 
 ### Fixed

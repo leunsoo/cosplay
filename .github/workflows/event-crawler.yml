@@ -1,0 +1,48 @@
+name: Event crawler
+
+on:
+  schedule:
+    # 19:00 UTC = 04:00 KST, 1일 1회
+    - cron: '0 19 * * *'
+  workflow_dispatch:
+    inputs:
+      ingest:
+        description: '수집 결과를 백엔드 수집 API로 전송(ingest)할지 여부'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: event-crawler
+  cancel-in-progress: false
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # schedule 실행은 항상 dry-run. ingest는 workflow_dispatch에서 ingest=true일 때만.
+      - name: Crawl events (dry-run)
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.ingest) }}
+        run: npm run crawl:events -- --enrich-detail
+      - name: Crawl events and ingest
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.ingest }}
+        env:
+          EVENT_INGEST_URL: ${{ secrets.EVENT_INGEST_URL }}
+          EVENT_INGEST_TOKEN: ${{ secrets.EVENT_INGEST_TOKEN }}
+        run: npm run crawl:events -- --enrich-detail --ingest
+      - name: Upload result
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: events-json
+          path: .crawl-output/events.json
+          if-no-files-found: warn
